@@ -161,6 +161,7 @@ def match_firmwares(detected_info):
     flash_desc = (detected_info.get("flash_desc") or "").upper()
     fw_current = (detected_info.get("fw_version") or "").upper()
     raw_text = (detected_info.get("raw") or "").upper()
+    is_manual_override = bool(detected_info.get("manual_override")) or "ТРЕБУЕТСЯ ROM" in ctrl
 
     detected_s11 = parse_s11_filename(fw_current) if fw_current.startswith("SBF") else None
     nand_part = (detected_info.get("nand_part") or "").upper()
@@ -174,31 +175,43 @@ def match_firmwares(detected_info):
         item_file = item.get("filename", "").upper()
         target_nand = item.get("target_nand", "").upper()
         scored_s11_gen = False
+        ctrl_matched = False
 
-        if ctrl and (ctrl in item_ctrl or item_ctrl in ctrl):
-            score += 40
-            reasons.append(f"Контроллер совпадает ({item['controller']})")
-        elif "2258" in ctrl and "2258" in item_file:
-            score += 40
-            reasons.append("Контроллер SM2258")
-        elif "2259" in ctrl and "2259" in item_file:
-            score += 40
-            reasons.append("Контроллер SM2259")
-        elif any(k in ctrl for k in ["MAS0902", "MAS0901", "MK8215", "CS1802", "DM9343"]):
-            if "MAS0902" in item_file or "MAS0902" in item_ctrl:
+        if ctrl and not is_manual_override:
+            if ctrl in item_ctrl or item_ctrl in ctrl:
+                score += 40
+                ctrl_matched = True
+                reasons.append(f"Контроллер совпадает ({item['controller']})")
+            elif "2258" in ctrl and "2258" in item_file:
+                score += 40
+                ctrl_matched = True
+                reasons.append("Контроллер SM2258")
+            elif "2259" in ctrl and "2259" in item_file:
+                score += 40
+                ctrl_matched = True
+                reasons.append("Контроллер SM2259")
+            elif any(k in ctrl for k in ["MAS0902", "MAS0901", "MK8215", "CS1802", "DM9343"]):
+                if "MAS0902" in item_file or "MAS0902" in item_ctrl:
+                    score += 45
+                    ctrl_matched = True
+                    reasons.append("Контроллер Maxio MAS0902")
+            elif "MAS1102" in ctrl and "1102" in item_file:
                 score += 45
-                reasons.append("Контроллер Maxio MAS0902")
-        elif "MAS1102" in ctrl and "1102" in item_file:
-            score += 45
-            reasons.append("Контроллер Maxio MAS1102")
-        elif "MAP1602" in ctrl and "1602" in item_file:
-            score += 45
-            reasons.append("Контроллер Maxio MAP1602")
-        elif "MAP1202" in ctrl and "1202" in item_file:
-            score += 45
-            reasons.append("Контроллер Maxio MAP1202")
+                ctrl_matched = True
+                reasons.append("Контроллер Maxio MAS1102")
+            elif "MAP1602" in ctrl and "1602" in item_file:
+                score += 45
+                ctrl_matched = True
+                reasons.append("Контроллер Maxio MAP1602")
+            elif "MAP1202" in ctrl and "1202" in item_file:
+                score += 45
+                ctrl_matched = True
+                reasons.append("Контроллер Maxio MAP1202")
 
-        if detected_s11 and item.get("s11_prefix"):
+        # Do not score NAND/FW compatibility for firmwares targeting a different controller.
+        can_score_details = ctrl_matched or is_manual_override
+
+        if can_score_details and detected_s11 and item.get("s11_prefix"):
             scored_s11_gen = True
             if item["s11_prefix"] == detected_s11["prefix5"]:
                 score += 80
@@ -209,12 +222,12 @@ def match_firmwares(detected_info):
                     f"Поколение NAND {detected_s11['gen']} совпадает, серия другая ({item['s11_prefix']})"
                 )
 
-        if nand_part and nand_part in item_file:
+        if can_score_details and nand_part and nand_part in item_file:
             score += 60
             reasons.append(f"Точное совпадение маркировки NAND ({nand_part})")
 
-        # Keyword NAND score is for catalog packages. Local S11 images are ranked by series.
-        if not scored_s11_gen:
+        # Keyword NAND score is for catalog packages and ROM-mode S11 without SBF version.
+        if can_score_details and not scored_s11_gen:
             blob = f"{flash_desc} {raw_text} {nand_part}"
             if any(h in blob for h in ["HYNIX", "HY3D", "HYNV4", "3DV4", "HYV4"]):
                 if any(k in item_file for k in ["HY3D-V4", "HYNV4", "3DV4", "HYV4"]):
@@ -265,7 +278,7 @@ def match_firmwares(detected_info):
                 score += 40
                 reasons.append("Память YMTC")
 
-        if fw_current and fw_current in item_file:
+        if can_score_details and fw_current and fw_current in item_file:
             score += 60
             reasons.append(f"Совпадение версии прошивки ({fw_current})")
 
@@ -277,16 +290,16 @@ def match_firmwares(detected_info):
             item["badge"] = "Та же серия прошивки"
             item["badge_color"] = "emerald"
             matches.append(item)
-        elif score >= 70:
+        elif ctrl_matched and score >= 70:
             item["badge"] = "Совпадает контроллер и память"
             item["badge_color"] = "blue"
             matches.append(item)
-        elif score >= 40:
+        elif ctrl_matched and score >= 40:
             item["badge"] = "Тот же контроллер, другая память"
             item["badge_color"] = "gray"
             matches.append(item)
         else:
-            item["badge"] = "Другая серия"
+            item["badge"] = "Другой контроллер" if (ctrl and not is_manual_override and not ctrl_matched) else "Другая серия"
             item["badge_color"] = "gray"
             others.append(item)
 

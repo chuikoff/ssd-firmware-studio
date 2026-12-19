@@ -167,16 +167,17 @@ def prepare_flasher(fw_path, header_type="0t", vendor="Phison", controller="", f
     if not os.path.exists(source):
         raise FlasherError(f"Локальный файл прошивки не найден: {source}")
 
-    lowered = source.lower()
-    if vendor_name.lower() == "maxio" or "mas0902" in lowered or "maxio" in lowered:
+    vendor_lower = vendor_name.strip().lower()
+    base_name = os.path.basename(source).lower()
+    if vendor_lower == "maxio" or (vendor_lower != "phison" and ("mas0902" in base_name or "maxio" in base_name)):
         return prepare_mptool_package(source, vendor="Maxio")
 
-    if vendor_name.lower() == "silicon motion" or "smi" in lowered or "sm225" in lowered:
+    if vendor_lower == "silicon motion" or (vendor_lower != "phison" and ("smi" in base_name or "sm225" in base_name)):
         return prepare_mptool_package(source, vendor="SMI")
 
     return prepare_phison_s11_flasher(source, header_type=header_type)
 
-def execute_flasher(exe_path, disk_number=None):
+def execute_flasher(exe_path):
     """
     Launches the flasher executable with elevation and returns process info.
     """

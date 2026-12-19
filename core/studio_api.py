@@ -1,5 +1,4 @@
 import os
-import subprocess
 
 from core.detector import detect_device, parse_raw_report
 from core.firmware_matcher import match_firmwares
@@ -67,10 +66,9 @@ class StudioApi:
         except Exception as exc:
             return {"success": False, "message": str(exc)}
 
-    def flash_launch(self, exe_path, disk_number=None):
+    def flash_launch(self, exe_path):
         try:
-            number = None if disk_number in (None, "") else int(disk_number)
-            return execute_flasher(exe_path, disk_number=number)
+            return execute_flasher(exe_path)
         except Exception as exc:
             return {"success": False, "message": str(exc)}
 

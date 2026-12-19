@@ -1,8 +1,16 @@
+import ctypes
 import os
 import sys
 
 def is_frozen():
     return getattr(sys, 'frozen', False)
+
+def is_admin():
+    """Check if the current process has Administrator privileges."""
+    try:
+        return ctypes.windll.shell32.IsUserAnAdmin() != 0
+    except Exception:
+        return False
 
 def get_base_dir():
     if is_frozen():
@@ -35,6 +43,3 @@ def get_output_dir():
     out = os.path.join(get_base_dir(), "output")
     os.makedirs(out, exist_ok=True)
     return out
-
-def get_catalog_path():
-    return _resolve_dir("tools_and_fw_catalog.json")

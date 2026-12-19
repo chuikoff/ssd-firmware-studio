@@ -3,7 +3,7 @@ import re
 import subprocess
 import time
 
-from core.paths import get_tools_dir
+from core.paths import get_tools_dir, is_admin
 
 def get_tools_map():
     tools_dir = get_tools_dir()
@@ -16,20 +16,12 @@ def get_tools_map():
         "maxio_nvme": os.path.join(tools_dir, "maxio_nvme", "maxio_nvme_fid-0.382a", "maxio_nvme_fid.exe"),
     }
 
-def _is_admin():
-    """Check if the current process has Administrator privileges."""
-    try:
-        import ctypes
-        return ctypes.windll.shell32.IsUserAnAdmin() != 0
-    except Exception:
-        return False
-
 def run_elevated_tool(tool_path, arg_str, workdir, timeout_sec=8):
     """
     Executes a hardware utility.
     If running as admin, runs directly. Otherwise elevates via PowerShell Start-Process -Verb RunAs.
     """
-    if _is_admin():
+    if is_admin():
         try:
             cmd = [tool_path, arg_str]
             res = subprocess.run(
@@ -51,12 +43,14 @@ def run_elevated_tool(tool_path, arg_str, workdir, timeout_sec=8):
         clean_work = str(workdir).replace("'", "''")
         ps_cmd = f"Start-Process -FilePath '{clean_tool}' -ArgumentList '{clean_arg}' -WorkingDirectory '{clean_work}' -Verb RunAs -WindowStyle Hidden -Wait"
         try:
-            subprocess.run(
+            ps_res = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
                 capture_output=True,
                 timeout=timeout_sec + 4,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
             )
+            if ps_res.returncode != 0:
+                return False, "uac_cancelled"
             return True, "Executed elevated"
         except subprocess.TimeoutExpired:
             return False, "Timeout waiting for elevated utility response"
@@ -129,7 +123,13 @@ def parse_smi_report(text):
     elif "SM2262" in upper_text or "SM2263" in upper_text:
         result["controller"] = "SM2262/SM2263"
     elif ctrl_match:
-        result["controller"] = ctrl_match.group(1).split()[0].strip()
+        parts = ctrl_match.group(1).split()
+        if parts:
+            cand = parts[0].strip()
+            # Do not claim Phison/Maxio controllers as Silicon Motion via generic fallback
+            if cand.upper().startswith(("PS31", "PS50", "MAS", "MAP", "MK8", "JMF")):
+                return None
+            result["controller"] = cand
 
     result["flash_id"], result["flash_desc"] = _extract_flash_info(text)
     if not result["flash_desc"]:
@@ -162,15 +162,16 @@ def parse_phison_report(text):
         "raw": text
     }
 
-    if "SATFIRM" in text or "PS3111" in text or "S11" in text:
+    upper_text = text.upper()
+    if "SATFIRM" in upper_text or "PS3111" in upper_text or "S11FW" in upper_text or re.search(r'\bS11\b', upper_text):
         result["controller"] = "PS3111-S11"
-        if "SATFIRM" in text:
+        if "SATFIRM" in upper_text:
             result["rom_mode"] = True
-    elif "PS5012" in text or "E12" in text:
+    elif "PS5012" in upper_text or re.search(r'\bE12\b', upper_text):
         result["controller"] = "PS5012-E12"
-    elif "PS5013" in text or "E13" in text:
+    elif "PS5013" in upper_text or re.search(r'\bE13\b', upper_text):
         result["controller"] = "PS5013-E13"
-    elif "PS3110" in text or "S10" in text:
+    elif "PS3110" in upper_text or re.search(r'\bS10\b', upper_text):
         result["controller"] = "PS3110-S10"
 
     result["flash_id"], result["flash_desc"] = _extract_flash_info(text)
@@ -253,31 +254,36 @@ def parse_raw_report(text):
     """
     if not text or not text.strip():
         return None
-    
-    # Try SMI first
-    if any(k in text.upper() for k in ["SMI", "SM22", "HYNV", "HY3D", "FLASHID:"]):
+
+    upper_text = text.upper()
+
+    # Check explicit vendor/controller markers before generic NAND hints (FlashID / HY3D exist across vendors)
+    if any(k in upper_text for k in ["SMI", "SM22", "FROM SMART"]):
         res = parse_smi_report(text)
-        if res and (res["controller"] or res["flash_id"]):
+        if res:
             return res
-            
-    # Try Phison
-    if any(k in text.upper() for k in ["PHISON", "PS31", "PS50", "S11", "SATFIRM"]):
+
+    if any(k in upper_text for k in ["PHISON", "PS31", "PS50", "S11FW", "SATFIRM"]) or re.search(r'\bS11\b', upper_text):
         res = parse_phison_report(text)
-        if res and (res["controller"] or res["flash_id"]):
+        if res:
             return res
-            
-    # Try Maxio
-    if any(k in text.upper() for k in ["MAXIO", "MAS0", "MAS1", "MAP1", "MK81"]):
+
+    if any(k in upper_text for k in ["MAXIO", "MAS0", "MAS1", "MAP1", "MK81", "MK8215", "CS1802", "DM9343", "JMF6", "NAND STRING"]):
         res = parse_maxio_report(text)
-        if res and (res["controller"] or res["flash_id"]):
+        if res:
+            return res
+
+    if any(k in upper_text for k in ["HYNV", "HY3D"]):
+        res = parse_smi_report(text)
+        if res:
             return res
 
     # General fallback: try each parser in order
     for parser in [parse_smi_report, parse_phison_report, parse_maxio_report]:
         res = parser(text)
-        if res and (res["controller"] or res["flash_id"]):
+        if res:
             return res
-            
+
     return None
 
 
@@ -342,11 +348,6 @@ def detect_device(disk_number, bus_type="SATA", force_rom_mode=False, wmi_name="
         probes.append(("phison", tools["phison"], f"{disk_number}y", parse_phison_report))
         probes.append(("maxio", tools["maxio"], f"{disk_number}y", parse_maxio_report))
 
-    if not best_inquiry.get("model"):
-        if wmi_name and wmi_name.strip():
-            best_inquiry["model"] = wmi_name.strip()
-        if wmi_firmware and wmi_firmware.strip():
-            best_inquiry["fw_version"] = wmi_firmware.strip()
     best_raw_report = ""
 
     for name, tool_path, args, parser in probes:
@@ -362,12 +363,28 @@ def detect_device(disk_number, bus_type="SATA", force_rom_mode=False, wmi_name="
                 except OSError:
                     pass
 
-        run_elevated_tool(tool_path, args, workdir, timeout_sec=8)
+        ok, err_msg = run_elevated_tool(tool_path, args, workdir, timeout_sec=8)
+        if not ok:
+            if err_msg == "uac_cancelled":
+                return {
+                    "success": False,
+                    "raw": best_raw_report,
+                    "data": {
+                        "vendor": "Требуются права Администратора",
+                        "controller": "Запрос UAC отменён",
+                        "real_model": best_inquiry.get("model"),
+                        "flash_id": "—",
+                        "flash_desc": "Опрос остановлен пользователем",
+                        "fw_version": best_inquiry.get("fw_version", "—"),
+                        "raw": best_raw_report,
+                    },
+                    "message": "Опрос отменён пользователем в окне контроля учётных записей (UAC). Запустите программу от имени Администратора.",
+                }
+            continue
 
-        # Wait and poll for generated report
+        # Tools exit after flushing their report; check immediately, then once more briefly
         report_text = ""
-        for _ in range(6):
-            time.sleep(0.4)
+        for attempt in range(2):
             for f in os.listdir(workdir):
                 if f.endswith(".txt") and not any(k in f for k in ["history", "readme", "howto"]):
                     txt_path = os.path.join(workdir, f)
@@ -381,6 +398,8 @@ def detect_device(disk_number, bus_type="SATA", force_rom_mode=False, wmi_name="
                         pass
             if report_text:
                 break
+            if attempt == 0:
+                time.sleep(0.2)
 
         if report_text:
             inq = extract_inquiry_info(report_text)
@@ -398,6 +417,12 @@ def detect_device(disk_number, bus_type="SATA", force_rom_mode=False, wmi_name="
                 if inq.get("model"):
                     parsed["real_model"] = inq["model"]
                 return {"success": True, "data": parsed}
+
+    # Fallback to Windows WMI info only if neither bridge probe nor utility reports extracted a model
+    if not best_inquiry.get("model") and wmi_name and wmi_name.strip():
+        best_inquiry["model"] = wmi_name.strip()
+    if not best_inquiry.get("fw_version") and wmi_firmware and wmi_firmware.strip():
+        best_inquiry["fw_version"] = wmi_firmware.strip()
 
     # If MPTool controllers (SMI/Phison/Maxio) weren't matched, check if an inquiry succeeded
     if best_inquiry.get("model"):

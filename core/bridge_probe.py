@@ -1,9 +1,10 @@
 import ctypes
 import ctypes.wintypes
-import struct
 import json
 import os
 import sys
+
+from core.paths import is_admin, is_frozen
 
 # Windows IOCTLs
 IOCTL_SCSI_PASS_THROUGH = 0x0004D004
@@ -276,23 +277,15 @@ def probe_bridge_drive(disk_number):
     finally:
         ctypes.windll.kernel32.CloseHandle(h)
 
-def _is_admin():
-    try:
-        return ctypes.windll.shell32.IsUserAnAdmin() != 0
-    except Exception:
-        return False
-
 def query_bridge_drive(disk_number):
     """
     Main entry point. If running as admin, probes directly.
     A frozen exe must not relaunch itself: that opens a second copy of the GUI.
     From source, an unelevated call elevates this script via PowerShell.
     """
-    from core.paths import is_frozen
-
-    if _is_admin() or is_frozen():
+    if is_admin() or is_frozen():
         result = probe_bridge_drive(disk_number)
-        if is_frozen() and not _is_admin():
+        if is_frozen() and not is_admin():
             if not isinstance(result, dict):
                 return {"error": "Нужны права администратора для опроса USB-моста."}
             if result.get("error"):

@@ -23,7 +23,7 @@ cmd = [
     "--noconsole",
     "--noupx",
     "--add-data", f"{os.path.join(BASE_DIR, 'ui')};ui",
-    "--add-data", f"{os.path.join(BASE_DIR, 'tools_and_fw_catalog.json')};.",
+    "--specpath", os.path.join(BASE_DIR, "build"),
     "--hidden-import=re",
     "--hidden-import=re._constants",
     "--hidden-import=token",
@@ -47,18 +47,14 @@ if res.returncode == 0:
     dist_dir = os.path.join(BASE_DIR, "dist_package", "SSD_Firmware_Studio")
     print(f"\n[OK] Build successful! Dist folder: {dist_dir}")
     
-    # Copy tools and firmware folders and catalog into dist_package so it is 100% standalone
-    for folder in ["tools", "firmware", "output"]:
+    # Copy tools and firmware folders into dist_package so it is 100% standalone (never copy dev output/)
+    for folder in ["tools", "firmware"]:
         src = os.path.join(BASE_DIR, folder)
         dst = os.path.join(dist_dir, folder)
         if os.path.exists(src) and not os.path.exists(dst):
             print(f"Copying {folder} to dist package...")
             shutil.copytree(src, dst)
-            
-    cat_src = os.path.join(BASE_DIR, "tools_and_fw_catalog.json")
-    cat_dst = os.path.join(dist_dir, "tools_and_fw_catalog.json")
-    if os.path.exists(cat_src):
-        shutil.copy2(cat_src, cat_dst)
+    os.makedirs(os.path.join(dist_dir, "output"), exist_ok=True)
             
     final_exe = os.path.join(dist_dir, "SSD_Firmware_Studio.exe")
     print(f"\n[READY] Standalone executable: {final_exe}")
@@ -72,7 +68,6 @@ if res.returncode == 0:
     if os.path.isdir(legacy_internal):
         shutil.rmtree(legacy_internal)
     shutil.copytree(new_internal, legacy_internal)
-    shutil.copy2(cat_src, os.path.join(legacy_dist, "tools_and_fw_catalog.json"))
     print(f"[SYNC] Updated exe and runtime at: {legacy_dist}")
 else:
     print(f"\n[ERROR] PyInstaller failed with code {res.returncode}")

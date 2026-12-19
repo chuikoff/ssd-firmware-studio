@@ -44,4 +44,29 @@ print(f"\n=== MATCHED FIRMWARES & MPTOOLS (Total: {len(matches)}) ===")
 for m in matches[:6]:
     print(f"[{m['badge']}] Score: {m['match_score']} -> {m['filename']}")
     print(f"   Reasons: {', '.join(m['match_reasons'])}")
-    print(f"   Target NAND: {m.get('target_nand')} | URL: {m.get('url')}")
+    print(f"   Target NAND: {m.get('target_nand')}")
+
+# Phison S11 files must never score or claim controller match for SM2258XT
+phison_for_smi = [m for m in matches if m.get("vendor") == "Phison"]
+assert phison_for_smi, "Expected Phison firmwares in local catalog"
+assert all(m["match_score"] == 0 and m["badge"] == "Другой контроллер" for m in phison_for_smi), phison_for_smi[0]
+
+smi_bics3 = match_firmwares({
+    "vendor": "Silicon Motion",
+    "controller": "SM2258XT",
+    "flash_desc": "Toshiba BiCS3 64L TLC",
+    "fw_version": "T0101A0",
+})
+assert all(
+    m["match_score"] == 0 and m["badge"] == "Другой контроллер"
+    for m in smi_bics3 if m.get("vendor") == "Phison"
+), smi_bics3[0]
+
+phison_bics3 = match_firmwares({
+    "vendor": "Phison",
+    "controller": "PS3111-S11",
+    "flash_desc": "Toshiba BiCS3 64L TLC",
+    "fw_version": "SBFG61.2",
+})
+assert phison_bics3[0]["vendor"] == "Phison" and phison_bics3[0]["match_score"] >= 70, phison_bics3[0]
+print("\n[OK] All firmware_matcher assertions passed.")

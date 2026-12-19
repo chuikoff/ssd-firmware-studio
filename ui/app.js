@@ -127,7 +127,7 @@ async function apiFlashBuild(payload) {
 
 async function apiFlashLaunch(payload) {
   const api = desktopApi();
-  if (api) return await api.flash_launch(payload.exe_path, payload.disk_number);
+  if (api) return await api.flash_launch(payload.exe_path);
   const res = await fetch('/api/flash/launch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -222,6 +222,19 @@ function goToStep(step) {
   }
 }
 
+function resetDetectionAndDownstream() {
+  state.detectionData = null;
+  state.firmwares = [];
+  state.filteredFirmwares = [];
+  state.selectedFirmware = null;
+  state.flasherResult = null;
+  elements.btnProceedToFw.disabled = true;
+  elements.btnProceedToFlash.disabled = true;
+  elements.rawReportContainer.textContent = '';
+  elements.rawReportContainer.style.display = 'none';
+  elements.btnToggleRawReport.textContent = 'Показать сырой отчет утилиты 📄';
+}
+
 // 1. Fetch Disks
 async function loadDisks() {
   log("Сканирование физических дисков в системе...", "info");
@@ -234,6 +247,18 @@ async function loadDisks() {
   try {
     const data = await apiGetDisks();
     state.disks = data.disks || [];
+    if (state.selectedDisk) {
+      const stillPresent = state.disks.find(d => d.number === state.selectedDisk.number && !d.is_system);
+      if (!stillPresent) {
+        state.selectedDisk = null;
+        elements.selectedDiskSummary.textContent = 'Диск не выбран';
+        elements.btnProceedToDetect.disabled = true;
+        resetDetectionAndDownstream();
+      } else {
+        state.selectedDisk = stillPresent;
+      }
+      markSteps();
+    }
     renderDisks();
     log(`Найдено накопителей: ${state.disks.length}`, "success");
   } catch (err) {
@@ -303,7 +328,11 @@ function renderDisks() {
 }
 
 function selectDisk(disk) {
+  const diskChanged = !state.selectedDisk || state.selectedDisk.number !== disk.number;
   state.selectedDisk = disk;
+  if (diskChanged) {
+    resetDetectionAndDownstream();
+  }
   elements.selectedDiskSummary.textContent = `Выбран: Диск ${disk.number} (${disk.name}, ${disk.size_formatted})`;
   elements.btnProceedToDetect.disabled = false;
   renderDisks();
@@ -318,6 +347,8 @@ async function runProbe() {
   const busType = state.selectedDisk.bus_type;
   const forceRom = elements.chkForceRomMode.checked;
 
+  resetDetectionAndDownstream();
+  markSteps();
   elements.btnRunProbe.disabled = true;
   elements.btnRunProbe.textContent = "⏳ Опрос чипов...";
   log(`Запуск опроса контроллера и памяти на Диске ${diskNum} (${busType})...`, "info");
@@ -509,8 +540,7 @@ async function buildAndLaunchFlasher() {
         log(`Прошивальщик подготовлен в ${result.flasher_exe}!`, "success");
         log("Запуск прошивальщика с правами Администратора...", "info");
         const launchData = await apiFlashLaunch({
-          exe_path: result.flasher_exe,
-          disk_number: state.selectedDisk ? state.selectedDisk.number : null
+          exe_path: result.flasher_exe
         });
         if (launchData.success) {
           log(launchData.message || `Прошивальщик запущен в отдельном окне.`, "success");
@@ -599,6 +629,9 @@ if (elements.btnParseManualReport) {
       const result = await apiDetectManual(rawText);
       if (result.success && result.data) {
         state.detectionData = result.data;
+        state.selectedFirmware = null;
+        state.flasherResult = null;
+        elements.btnProceedToFlash.disabled = true;
         displayDetectionResult(result.data);
         log(`Успешно распознан отчет: ${result.data.vendor} ${result.data.controller || ''} (FID: ${result.data.flash_id || '—'})`, "success");
         elements.btnProceedToFw.disabled = false;

@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 
 def scan_disks():
@@ -7,6 +8,7 @@ def scan_disks():
     bus types (SATA, NVMe, USB), partition letters, and flags the system drive.
     """
     ps_cmd = """
+    $OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     $sysDrive = $env:SystemDrive
     $disks = Get-Disk | ForEach-Object {
         $disk = $_
@@ -46,8 +48,11 @@ def scan_disks():
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
-            check=True
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
         )
         output = res.stdout.strip()
         if not output:

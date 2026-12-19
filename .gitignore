@@ -9,6 +9,7 @@ venv/
 build/
 dist/
 dist_package/
+*.spec
 
 # Output & Logs
 output/

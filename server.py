@@ -41,7 +41,6 @@ class BuildFlashRequest(BaseModel):
 
 class LaunchFlashRequest(BaseModel):
     exe_path: str
-    disk_number: Optional[int] = None
 
 class OpenFolderRequest(BaseModel):
     folder: str
@@ -80,7 +79,7 @@ def build_flasher(req: BuildFlashRequest):
 
 @app.post("/api/flash/launch")
 def launch_flasher(req: LaunchFlashRequest):
-    return studio.flash_launch(req.exe_path, disk_number=req.disk_number)
+    return studio.flash_launch(req.exe_path)
 
 @app.post("/api/open-folder")
 def open_folder(req: OpenFolderRequest):
@@ -97,7 +96,11 @@ def serve_index():
 def serve_ui_file(filename: str):
     abs_ui = os.path.abspath(UI_DIR)
     abs_target = os.path.abspath(os.path.join(abs_ui, filename))
-    if abs_target.startswith(abs_ui) and os.path.isfile(abs_target):
+    try:
+        in_ui_dir = os.path.commonpath([abs_ui, abs_target]) == abs_ui
+    except ValueError:
+        in_ui_dir = False
+    if in_ui_dir and os.path.isfile(abs_target):
         return FileResponse(abs_target)
     return FileResponse(os.path.join(abs_ui, "index.html"))
 
