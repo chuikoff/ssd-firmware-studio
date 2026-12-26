@@ -1,6 +1,6 @@
 # SSD Firmware Studio Pro ⚡
 
-![Version](https://img.shields.io/badge/version-v1.0.1-blue.svg?style=flat-square)
+![Version](https://img.shields.io/badge/version-v1.0.2-blue.svg?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078d4.svg?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)
 

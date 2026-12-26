@@ -1,5 +1,5 @@
 @echo off
-title SSD Firmware Studio Pro v1.0.1
+title SSD Firmware Studio Pro v1.0.2
 cd /d "%~dp0"
 
 set "PY_EXE=python"
